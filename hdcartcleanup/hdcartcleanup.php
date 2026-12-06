@@ -15,13 +15,13 @@ class HdCartCleanup extends Module
     {
         $this->name = 'hdcartcleanup';
         $this->tab = 'administration';
-        $this->version = '1.2.2';
+        $this->version = '1.2.3';
         $this->author = 'Hervé D';
         $this->bootstrap = true;
         $this->ps_versions_compliancy = ['min' => '9.0.0', 'max' => _PS_VERSION_];
         parent::__construct();
         $this->displayName = 'Optimiseur de base de données';
-        $this->description = 'Supprime les anciens paniers sans commande, manuellement ou par tâche cron.';
+        $this->description = 'Nettoie les paniers abandonnés, les journaux PrestaShop, les historiques de connexion, les pages consultées, les sources de visite et les sessions anonymes. Délais réglables par catégorie, suppression manuelle ou par tâche cron.';
     }
 
     public function install()
