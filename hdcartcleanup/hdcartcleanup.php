@@ -15,7 +15,7 @@ class HdCartCleanup extends Module
     {
         $this->name = 'hdcartcleanup';
         $this->tab = 'administration';
-        $this->version = '1.2.1';
+        $this->version = '1.2.2';
         $this->author = 'Hervé D';
         $this->bootstrap = true;
         $this->ps_versions_compliancy = ['min' => '9.0.0', 'max' => _PS_VERSION_];
@@ -347,7 +347,8 @@ class HdCartCleanup extends Module
         return $feedback . '<div class="panel"><h3>Optimiseur de base de données</h3>' . $notes . '
             <form method="post" id="hdcartcleanup-form">
                 <input type="hidden" name="hdcartcleanup_token" value="' . Tools::safeOutput($token) . '">
-                <div class="table-responsive"><table class="table"><thead><tr><th>Catégorie</th><th>Délai en jours</th><th>À supprimer</th><th>Suppression manuelle</th><th>Cron</th></tr></thead><tbody>' . $rows . '</tbody></table></div>
+                <div class="table-responsive"><table class="table"><thead><tr><th>Catégorie</th><th>Délai en jours</th><th>À supprimer</th><th scope="col">Suppression manuelle<br><label><input type="checkbox" data-select-all="selected" aria-label="Tout sélectionner pour la suppression manuelle"> Tout sélectionner</label></th>
+                    <th scope="col">Cron<br><label><input type="checkbox" data-select-all="cron" aria-label="Tout sélectionner pour le cron"> Tout sélectionner</label></th></tr></thead><tbody>' . $rows . '</tbody></table></div>
                 <p>À 0 jour, la suppression peut inclure des paniers encore utilisés. Les paniers liés à une commande et les sessions liées à un compte ou à un panier sont conservés.</p>
                 <p>Les connexions, les pages consultées et leurs sources se nettoient séparément. En multiboutique, une connexion ayant encore une page ou une source est conservée pour garder son rattachement à la boutique. Pour un délai supérieur à 0, les sessions anonymes sans panier ni connexion sont datées à partir de leur premier repérage.</p>
                 <div class="checkbox"><label><input type="checkbox" name="cron_on" value="1"' . ($this->cronEnabled($shop) ? ' checked' : '') . '> Autoriser le nettoyage par cron</label></div>

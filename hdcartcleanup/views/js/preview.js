@@ -1,6 +1,24 @@
 (() => {
     const form = document.getElementById('hdcartcleanup-form');
     if (!form) return;
+
+    for (const master of form.querySelectorAll('[data-select-all]')) {
+        const name = master.dataset.selectAll;
+        const boxes = Array.from(form.querySelectorAll('input[type="checkbox"][name^="' + name + '["]:not(:disabled)'));
+        const refresh = () => {
+            const checked = boxes.filter((box) => box.checked).length;
+            master.disabled = boxes.length === 0;
+            master.checked = boxes.length > 0 && checked === boxes.length;
+            master.indeterminate = checked > 0 && checked < boxes.length;
+        };
+        master.addEventListener('change', () => {
+            for (const box of boxes) box.checked = master.checked;
+            refresh();
+        });
+        for (const box of boxes) box.addEventListener('change', refresh);
+        refresh();
+    }
+
     const counters = Array.from(form.querySelectorAll('[data-count]'));
     const remove = form.querySelector('button[value="delete"]');
     let timer;
