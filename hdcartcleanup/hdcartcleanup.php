@@ -15,7 +15,7 @@ class HdCartCleanup extends Module
     {
         $this->name = 'hdcartcleanup';
         $this->tab = 'administration';
-        $this->version = '1.1.0';
+        $this->version = '1.2.0';
         $this->author = 'Hervé D';
         $this->bootstrap = true;
         $this->ps_versions_compliancy = ['min' => '9.0.0', 'max' => _PS_VERSION_];
@@ -66,7 +66,7 @@ class HdCartCleanup extends Module
     {
         return ' FROM `' . _DB_PREFIX_ . 'cart` c
             WHERE c.id_shop = ' . (int) $shop->id . '
-            AND c.date_upd < DATE_SUB(NOW(), INTERVAL ' . $days . ' DAY)
+            AND c.date_upd <= DATE_SUB(NOW(), INTERVAL ' . $days . ' DAY)
             AND NOT EXISTS (SELECT 1 FROM `' . _DB_PREFIX_ . 'orders` o WHERE o.id_cart = c.id_cart)';
     }
 
@@ -83,6 +83,7 @@ class HdCartCleanup extends Module
         'cart' => 'Paniers abandonnés',
         'log' => 'Journaux PrestaShop',
         'connection' => 'Historique des connexions',
+        'page' => 'Pages consultées par les visiteurs',
         'source' => 'Sources de connexion des visiteurs',
         'guest' => 'Données de session des visiteurs sans compte',
     ];
@@ -100,7 +101,7 @@ class HdCartCleanup extends Module
         $categories = self::CATEGORIES;
         $db = Db::getInstance();
         $available = array_map('reset', $db->executeS('SHOW TABLES', true, false) ?: []);
-        foreach (['connection' => ['connections', 'connections_page', 'connections_source'], 'source' => ['connections', 'connections_source'], 'guest' => ['connections']] as $type => $tables) {
+        foreach (['connection' => ['connections'], 'page' => ['connections', 'connections_page'], 'source' => ['connections', 'connections_source'], 'guest' => ['connections']] as $type => $tables) {
             foreach ($tables as $table) {
                 if (!in_array(_DB_PREFIX_ . $table, $available, true)) {
                     unset($categories[$type]);
@@ -113,12 +114,12 @@ class HdCartCleanup extends Module
         return $categories;
     }
 
-    private function guestCondition(): string
+    private function guestCondition(bool $protectConnections = true): string
     {
         $p = _DB_PREFIX_;
         return "COALESCE(g.id_customer,0)=0
-            AND NOT EXISTS (SELECT 1 FROM `{$p}cart` c WHERE c.id_guest=g.id_guest)
-            AND NOT EXISTS (SELECT 1 FROM `{$p}connections` c WHERE c.id_guest=g.id_guest)";
+            AND NOT EXISTS (SELECT 1 FROM `{$p}cart` c WHERE c.id_guest=g.id_guest)"
+            . ($protectConnections ? " AND NOT EXISTS (SELECT 1 FROM `{$p}connections` c WHERE c.id_guest=g.id_guest)" : '');
     }
 
     private function observeGuests(Db $db): void
@@ -137,50 +138,40 @@ class HdCartCleanup extends Module
         $p = _DB_PREFIX_;
         $shopId = (int) $shop->id;
         $cutoff = "DATE_SUB(NOW(), INTERVAL $days DAY)";
-        $guest = $this->guestCondition();
+        $guest = $this->guestCondition($days > 0);
         $logs = Shop::isFeatureActive() ? "id_shop=$shopId AND in_all_shops=0" : "(id_shop=$shopId OR COALESCE(id_shop,0)=0 OR in_all_shops=1)";
         return match ($type) {
             'cart' => ['cart', 'id_cart', $this->condition($shop, $days)],
             'log' => ['log', 'id_log', " FROM `{$p}log` WHERE $logs AND date_add <= $cutoff"],
-            'source' => ['connections_source', 'id_connections_source', " FROM `{$p}connections_source` s WHERE s.date_add <= $cutoff
-                AND EXISTS (SELECT 1 FROM `{$p}connections` c WHERE c.id_connections=s.id_connections AND c.id_shop=$shopId)"],
-            'connection' => ['connections', 'id_connections', " FROM `{$p}connections` c WHERE c.id_shop=$shopId AND c.date_add <= $cutoff
-                AND NOT EXISTS (SELECT 1 FROM `{$p}connections_source` s WHERE s.id_connections=c.id_connections)"],
+            'source' => ['connections_source', 'id_connections_source', " FROM `{$p}connections_source` s WHERE s.date_add <= $cutoff"
+                . $this->statisticsShopScope('s', $p, $shopId)],
+            'page' => ['connections_page', 'id_connections', " FROM `{$p}connections_page` v WHERE COALESCE(v.time_end,v.time_start) <= $cutoff"
+                . $this->statisticsShopScope('v', $p, $shopId)],
+            'connection' => ['connections', 'id_connections', " FROM `{$p}connections` WHERE date_add <= $cutoff"
+                . (Shop::isFeatureActive() ? " AND id_shop=$shopId
+                    AND NOT EXISTS (SELECT 1 FROM `{$p}connections_page` v WHERE v.id_connections=`{$p}connections`.id_connections)
+                    AND NOT EXISTS (SELECT 1 FROM `{$p}connections_source` s WHERE s.id_connections=`{$p}connections`.id_connections)" : '')],
             'guest' => ['guest', 'id_guest', " FROM `{$p}guest` g WHERE $guest" . ($days === 0 ? '' :
                 " AND EXISTS (SELECT 1 FROM `{$p}hdcartcleanup_guest` t WHERE t.id_guest=g.id_guest AND t.first_seen <= $cutoff)")],
         };
     }
 
+    private function statisticsShopScope(string $alias, string $prefix, int $shopId): string
+    {
+        if (!Shop::isFeatureActive()) {
+            return '';
+        }
+        return " AND EXISTS (SELECT 1 FROM `{$prefix}connections` c
+            WHERE c.id_connections=$alias.id_connections AND c.id_shop=$shopId)";
+    }
+
     private function deleteStat(Db $db, string $type, string $key, string $where, int $id): int
     {
-        $suffix = $where . " AND $key=$id";
-        if ($type !== 'connection') {
-            $target = match ($type) { 'source' => ' s', 'guest' => ' g', default => '' };
-            if (!$db->execute('DELETE' . $target . $suffix)) {
-                throw new RuntimeException('Suppression impossible.');
-            }
-            return (int) $db->Affected_Rows();
+        $target = match ($type) { 'source' => ' s', 'page' => ' v', 'guest' => ' g', default => '' };
+        if (!$db->execute('DELETE' . $target . $where . " AND $key=$id")) {
+            throw new RuntimeException('Suppression impossible.');
         }
-
-        if (!$db->execute('START TRANSACTION')) {
-            throw new RuntimeException('Transaction indisponible.');
-        }
-        try {
-            $found = $db->executeS('SELECT id_connections' . $suffix . ' FOR UPDATE', true, false);
-            if ($found === false) {
-                throw new RuntimeException('Lecture de la connexion impossible.');
-            }
-            if (!$found) {
-                return 0;
-            }
-            if (!$db->delete('connections_page', "id_connections=$id") || !$db->execute('DELETE c' . $suffix)
-                || (int) $db->Affected_Rows() !== 1 || !$db->execute('COMMIT')) {
-                throw new RuntimeException('Suppression de la connexion impossible.');
-            }
-            return 1;
-        } finally {
-            $db->execute('ROLLBACK');
-        }
+        return (int) $db->Affected_Rows();
     }
 
     private function runCategory(Db $db, string $type, Shop $shop, int $days, float $deadline): array
@@ -189,7 +180,7 @@ class HdCartCleanup extends Module
         $result = ['supprimes' => 0, 'erreurs' => 0, 'restants' => 0];
         $cursor = 0;
         while (microtime(true) < $deadline) {
-            $rows = $db->executeS("SELECT $key" . $where . " AND $key > $cursor ORDER BY $key LIMIT 150", true, false);
+            $rows = $db->executeS("SELECT DISTINCT $key" . $where . " AND $key > $cursor ORDER BY $key LIMIT 150", true, false);
             if (!is_array($rows)) {
                 throw new RuntimeException('Lecture des paniers impossible.');
             }
@@ -248,7 +239,7 @@ class HdCartCleanup extends Module
                 }
             }
             $result = ['supprimes' => 0, 'restants' => 0, 'erreurs' => 0, 'categories' => []];
-            $order = ['cart', 'log', 'source', 'connection', 'guest'];
+            $order = ['cart', 'log', 'page', 'source', 'connection', 'guest'];
             $budget = 15 / max(1, count($selection));
             foreach ($order as $type) {
                 if (!isset($selection[$type], $categories[$type])) {
@@ -291,7 +282,7 @@ class HdCartCleanup extends Module
             }
             $invalid = false;
             foreach ($values as $type => $saved) {
-                $value = filter_var($_POST['days'][$type] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => $type === 'cart' ? 1 : 0, 'max_range' => 36500]]);
+                $value = filter_var($_POST['days'][$type] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 36500]]);
                 if ($value === false) {
                     $invalid = true;
                 } else {
@@ -346,7 +337,7 @@ class HdCartCleanup extends Module
             $count = $this->countEligible($db, $this->queryFor($type, $shop, $values[$type])[2]);
             $checked = $this->setting($this->key(self::CRON, $type), $shop, $type === 'cart' ? 1 : 0) ? ' checked' : '';
             $rows .= '<tr><th scope="row"><label for="days-' . $type . '">' . Tools::safeOutput($label) . '</label></th>'
-                . '<td><input id="days-' . $type . '" class="form-control fixed-width-sm" type="number" required min="' . ($type === 'cart' ? 1 : 0) . '" max="36500" name="days[' . $type . ']" value="' . $values[$type] . '"></td>'
+                . '<td><input id="days-' . $type . '" class="form-control fixed-width-sm" type="number" required min="0" max="36500" name="days[' . $type . ']" value="' . $values[$type] . '"></td>'
                 . '<td><output aria-live="polite" data-count="' . $type . '">' . $count . '</output></td>'
                 . '<td><input aria-label="Inclure au nettoyage manuel" name="selected[' . $type . ']" type="checkbox" value="1"></td>'
                 . '<td><input aria-label="Inclure au cron" name="cron[' . $type . ']" type="checkbox" value="1"' . $checked . '></td></tr>';
@@ -357,8 +348,8 @@ class HdCartCleanup extends Module
             <form method="post" id="hdcartcleanup-form">
                 <input type="hidden" name="hdcartcleanup_token" value="' . Tools::safeOutput($token) . '">
                 <div class="table-responsive"><table class="table"><thead><tr><th>Catégorie</th><th>Délai en jours</th><th>À supprimer</th><th>Suppression manuelle</th><th>Cron</th></tr></thead><tbody>' . $rows . '</tbody></table></div>
-                <p>Un délai de 0 inclut les données déjà présentes qui répondent aux autres critères. Les paniers liés à une commande sont conservés.</p>
-                <p>Une connexion est conservée tant qu’une source de visite lui est associée. Les sessions anonymes sans panier ni connexion sont datées à partir de leur premier repérage lors d’un enregistrement ou d’un nettoyage.</p>
+                <p>À 0 jour, la suppression peut inclure des paniers encore utilisés. Les paniers liés à une commande et les sessions liées à un compte ou à un panier sont conservés.</p>
+                <p>Les connexions, les pages consultées et leurs sources se nettoient séparément. En multiboutique, une connexion ayant encore une page ou une source est conservée pour garder son rattachement à la boutique. Pour un délai supérieur à 0, les sessions anonymes sans panier ni connexion sont datées à partir de leur premier repérage.</p>
                 <div class="checkbox"><label><input type="checkbox" name="cron_on" value="1"' . ($this->cronEnabled($shop) ? ' checked' : '') . '> Autoriser le nettoyage par cron</label></div>
                 <button class="btn btn-primary" type="submit" name="hdcartcleanup_action" value="save">Enregistrer les réglages</button>
                 <hr>
