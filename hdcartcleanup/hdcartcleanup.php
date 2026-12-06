@@ -15,12 +15,12 @@ class HdCartCleanup extends Module
     {
         $this->name = 'hdcartcleanup';
         $this->tab = 'administration';
-        $this->version = '1.2.0';
+        $this->version = '1.2.1';
         $this->author = 'Hervé D';
         $this->bootstrap = true;
         $this->ps_versions_compliancy = ['min' => '9.0.0', 'max' => _PS_VERSION_];
         parent::__construct();
-        $this->displayName = 'Nettoyage des paniers abandonnés';
+        $this->displayName = 'Optimiseur de base de données';
         $this->description = 'Supprime les anciens paniers sans commande, manuellement ou par tâche cron.';
     }
 
@@ -344,7 +344,7 @@ class HdCartCleanup extends Module
         }
         $unavailable = array_diff_key(self::CATEGORIES, $categories);
         $notes = $unavailable ? '<p>Non disponibles dans ce contexte : ' . Tools::safeOutput(implode(', ', $unavailable)) . '.</p>' : '';
-        return $feedback . '<div class="panel"><h3>Nettoyage des paniers et historiques</h3>' . $notes . '
+        return $feedback . '<div class="panel"><h3>Optimiseur de base de données</h3>' . $notes . '
             <form method="post" id="hdcartcleanup-form">
                 <input type="hidden" name="hdcartcleanup_token" value="' . Tools::safeOutput($token) . '">
                 <div class="table-responsive"><table class="table"><thead><tr><th>Catégorie</th><th>Délai en jours</th><th>À supprimer</th><th>Suppression manuelle</th><th>Cron</th></tr></thead><tbody>' . $rows . '</tbody></table></div>
