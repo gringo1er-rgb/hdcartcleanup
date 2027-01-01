@@ -4,6 +4,12 @@
 
 Tu peux lancer un nettoyage ponctuel ou programmer des passages réguliers avec une tâche cron. Les deux modes ont leurs propres cases de sélection et partagent les mêmes champs de délai.
 
+## Aperçu de la configuration
+
+![Délais, compteurs et sélection du nettoyage manuel ou par cron](docs/configuration.png)
+
+*Capture de démonstration avec des données fictives.*
+
 ## Installation
 
 1. Ouvre [la dernière version publiée](https://github.com/gringo1er-rgb/hdcartcleanup/releases/latest) et télécharge le ZIP `hdcartcleanup` dans **Assets**.
